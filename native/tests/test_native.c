@@ -19,6 +19,7 @@
 #include <stdlib.h>
 #include <math.h>
 #include <assert.h>
+#include <stdint.h>
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -78,11 +79,52 @@ void test_rdft(void) {
     printf("  [PASS] RDFT tracking steady-state phasor magnitude: %.3f V\n", mag);
 }
 
+static int16_t read_i16_le(const uint8_t* p) {
+    return (int16_t)(uint16_t)(p[0] | (p[1] << 8));
+}
+
+void test_comtrade_pack(void) {
+    printf("[RUN] test_comtrade_pack...\n");
+    uint8_t buf[8 + 2 * 8];
+    const double values[7] = {12.5, -12.5, 1e6, -1e6, 1e12, -1e12, NAN};
+    const double mults[7] = {0.5, 0.5, 1.0, 1.0, 1.0, 1.0, 1.0};
+    const double offs[7] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+    const uint16_t digital[1] = {0xA55A};
+
+    size_t n = selsyn_comtrade_pack_record(buf, 0x01020304u, 0xAABBCCDDu,
+                                           values, mults, offs, 7, digital, 1);
+    assert(n == 8 + 2 * 7 + 2);
+    /* Sample number and timestamp are little-endian. */
+    assert(buf[0] == 0x04 && buf[1] == 0x03 && buf[2] == 0x02 && buf[3] == 0x01);
+    assert(buf[4] == 0xDD && buf[5] == 0xCC && buf[6] == 0xBB && buf[7] == 0xAA);
+    /* In-range values scale by the multiplier. */
+    assert(read_i16_le(buf + 8) == 25);
+    assert(read_i16_le(buf + 10) == -25);
+    /* Values beyond int16 saturate with the right sign. */
+    assert(read_i16_le(buf + 12) == 32767);
+    assert(read_i16_le(buf + 14) == -32768);
+    /* Values beyond int32 must saturate too, not wrap or flip sign. */
+    assert(read_i16_le(buf + 16) == 32767);
+    assert(read_i16_le(buf + 18) == -32768);
+    /* NaN has no meaningful sample value; it encodes as 0. */
+    assert(read_i16_le(buf + 20) == 0);
+    /* Digital word follows the analog channels. */
+    assert(buf[22] == 0x5A && buf[23] == 0xA5);
+
+    /* A zero multiplier encodes as 0 instead of dividing by zero. */
+    const double zero_mult[1] = {0.0};
+    n = selsyn_comtrade_pack_record(buf, 1, 2, values, zero_mult, offs, 1, NULL, 0);
+    assert(n == 10);
+    assert(read_i16_le(buf + 8) == 0);
+    printf("  [PASS] COMTRADE record layout, scaling and saturation\n");
+}
+
 int main(void) {
     printf("=== Selsyn Native C DSP Acceleration Test Suite ===\n");
     test_crc16();
     test_fortescue();
     test_rdft();
+    test_comtrade_pack();
     printf("=== All C DSP Tests Passed Cleanly ===\n");
     return 0;
 }
