@@ -292,6 +292,8 @@ Visualize captured COMTRADE transient waveforms directly in the terminal:
 python3 tools/selsyn_cli.py comtrade sample.cfg --channel 1 --width 70 --height 15
 ```
 
+The viewer reads ASCII, BINARY, BINARY32 and FLOAT32 `.DAT` files, as declared by the format line of the `.CFG`. It exits 1 with a one-line `COMTRADE error:` message if the `.CFG` cannot be read or the `.DAT` is truncated.
+
 ---
 
 ## Performance and TVE Compliance

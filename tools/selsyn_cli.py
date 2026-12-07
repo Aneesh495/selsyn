@@ -60,11 +60,16 @@ def cmd_sim(args: argparse.Namespace) -> None:
     print(f"Saved synthetic dataset to: {args.output}")
 
 
-def cmd_comtrade(args: argparse.Namespace) -> None:
+def cmd_comtrade(args: argparse.Namespace) -> int:
     from tools.comtrade_viewer import ComtradeParser
-    parser = ComtradeParser(args.cfg_file)
+    try:
+        parser = ComtradeParser(args.cfg_file)
+    except (OSError, ValueError) as e:
+        print(f"COMTRADE error: {e}", file=sys.stderr)
+        return 1
     print(f"COMTRADE Station: {parser.station_name} | Channels: {parser.total_channels}")
     print(parser.render_ascii_plot(args.channel, width=args.width, height=args.height))
+    return 0
 
 
 def cmd_scada(args: argparse.Namespace) -> int:
@@ -126,7 +131,7 @@ def main() -> None:
     elif args.command == "sim":
         cmd_sim(args)
     elif args.command == "comtrade":
-        cmd_comtrade(args)
+        sys.exit(cmd_comtrade(args))
     elif args.command == "scada":
         sys.exit(cmd_scada(args))
     else:
