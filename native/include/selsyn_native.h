@@ -76,6 +76,25 @@ double selsyn_compute_vuf(selsyn_complex_t v1, selsyn_complex_t v2);
  */
 uint16_t selsyn_crc16_ccitt(const uint8_t* data, size_t length);
 
+/**
+ * Pack one binary COMTRADE (IEEE C37.111) sample record into out_buffer:
+ * [sample_num: u32 LE][timestamp_us: u32 LE][A1..An: i16 LE][D1..Dm: u16 LE].
+ * Each analog value is converted as (value - offset) / multiplier, truncated
+ * toward zero and saturated to [-32768, 32767]; NaN and a zero multiplier
+ * encode as 0. out_buffer must hold 8 + 2 * (analog_count + digital_word_count)
+ * bytes. Returns the number of bytes written.
+ */
+size_t selsyn_comtrade_pack_record(
+    uint8_t* out_buffer,
+    uint32_t sample_num,
+    uint32_t timestamp_us,
+    const double* analog_values,
+    const double* analog_multipliers,
+    const double* analog_offsets,
+    size_t analog_count,
+    const uint16_t* digital_words,
+    size_t digital_word_count);
+
 #ifdef __cplusplus
 }
 #endif
