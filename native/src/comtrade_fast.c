@@ -53,11 +53,19 @@ size_t selsyn_comtrade_pack_record(
         double off = analog_offsets[i];
         double raw = (mult != 0.0) ? ((analog_values[i] - off) / mult) : 0.0;
 
-        int32_t clamped = (int32_t)raw;
-        if (clamped > 32767) clamped = 32767;
-        if (clamped < -32768) clamped = -32768;
-
-        int16_t val16 = (int16_t)clamped;
+        /* Saturate in the floating-point domain: converting a double outside
+         * the int32 range (or NaN) to an integer is undefined behaviour, and
+         * on x86 it turns a large positive overload into -32768. */
+        int16_t val16;
+        if (raw != raw) {
+            val16 = 0;
+        } else if (raw >= 32767.0) {
+            val16 = 32767;
+        } else if (raw <= -32768.0) {
+            val16 = -32768;
+        } else {
+            val16 = (int16_t)raw;
+        }
         out_buffer[offset++] = (uint8_t)(val16 & 0xFF);
         out_buffer[offset++] = (uint8_t)((val16 >> 8) & 0xFF);
     }
