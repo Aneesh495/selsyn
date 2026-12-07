@@ -19,6 +19,11 @@ import time
 from typing import List
 
 
+# Scenario names accepted by `selsyn sim --fault`; they mirror
+# sim.grid_simulator.GridFaultScenario.
+FAULT_SCENARIOS = ["NONE", "SLG_A", "LL_BC", "DLG_AB", "THREE_PHASE", "ISLANDING"]
+
+
 def run_tests() -> int:
     """Execute complete Toit and typography verification pass."""
     print("=== Running Selsyn Verification Suite ===")
@@ -51,7 +56,7 @@ def cmd_sim(args: argparse.Namespace) -> None:
         sampling_rate=args.rate,
     )
     print(f"Generating synthetic grid stream: {args.duration}s @ {args.rate} Hz...")
-    sim.stream_csv(args.duration, args.output, fault=getattr(GridFaultScenario, args.fault.upper(), 0))
+    sim.stream_csv(args.duration, args.output, fault=getattr(GridFaultScenario, args.fault))
     print(f"Saved synthetic dataset to: {args.output}")
 
 
@@ -62,16 +67,18 @@ def cmd_comtrade(args: argparse.Namespace) -> None:
     print(parser.render_ascii_plot(args.channel, width=args.width, height=args.height))
 
 
-def cmd_scada(args: argparse.Namespace) -> None:
+def cmd_scada(args: argparse.Namespace) -> int:
     from tools.modbus_poll import ModbusMaster, format_scada_poll
     master = ModbusMaster(host=args.host, port=args.port)
     try:
         master.connect()
         print(format_scada_poll(master))
     except Exception as e:
-        print(f"Modbus connection error to {args.host}:{args.port}: {e}")
+        print(f"Modbus connection error to {args.host}:{args.port}: {e}", file=sys.stderr)
+        return 1
     finally:
         master.close()
+    return 0
 
 
 def main() -> None:
@@ -91,7 +98,13 @@ def main() -> None:
     sub_sim.add_argument("--voltage", type=float, default=120.0, help="Nominal voltage RMS")
     sub_sim.add_argument("--current", type=float, default=5.0, help="Nominal current RMS")
     sub_sim.add_argument("--freq", type=float, default=60.0, help="Nominal grid frequency")
-    sub_sim.add_argument("--fault", type=str, default="NONE", help="Fault scenario (NONE, SLG_A, LL_BC, DLG_AB, THREE_PHASE, ISLANDING)")
+    sub_sim.add_argument(
+        "--fault",
+        type=str.upper,
+        default="NONE",
+        choices=FAULT_SCENARIOS,
+        help="Fault scenario, case-insensitive (%(choices)s)",
+    )
     sub_sim.add_argument("--output", type=str, default="grid_sim.csv", help="Output CSV path")
 
     # comtrade
@@ -115,7 +128,7 @@ def main() -> None:
     elif args.command == "comtrade":
         cmd_comtrade(args)
     elif args.command == "scada":
-        cmd_scada(args)
+        sys.exit(cmd_scada(args))
     else:
         parser.print_help()
 
