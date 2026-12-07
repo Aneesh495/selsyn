@@ -8,6 +8,7 @@ with sample markers directly in the terminal for rapid fault diagnostics.
 """
 
 import math
+import struct
 import os
 import sys
 from typing import Dict, List, Optional, Tuple
@@ -114,27 +115,64 @@ class ComtradeParser:
 
     def _parse_dat(self) -> None:
         if self.data_format == "ASCII":
-            with open(self.dat_path, "r", encoding="utf-8") as f:
-                for line in f:
-                    line = line.strip()
-                    if not line:
-                        continue
-                    tokens = [t.strip() for t in line.split(",")]
-                    samp_num = int(tokens[0])
-                    time_us = int(tokens[1])
-                    self.time_stamps_us.append(time_us)
+            self._parse_dat_ascii()
+        elif self.data_format in ("BINARY", "BINARY32", "FLOAT32"):
+            self._parse_dat_binary(self.data_format)
+        else:
+            raise ValueError(f"Unsupported COMTRADE data format: {self.data_format}")
 
-                    tok_idx = 2
-                    for ch in self.analog_channels:
-                        raw_val = float(tokens[tok_idx])
-                        actual_val = raw_val * ch.multiplier + ch.offset
-                        self.analog_data[ch.idx].append(actual_val)
-                        tok_idx += 1
+    def _store_sample(self, time_us: int, analog_raw: List[float], digital_words: List[int]) -> None:
+        self.time_stamps_us.append(time_us)
+        for ch, raw_val in zip(self.analog_channels, analog_raw):
+            self.analog_data[ch.idx].append(raw_val * ch.multiplier + ch.offset)
+        for d_idx in range(len(self.digital_channels)):
+            word = digital_words[d_idx // 16] if d_idx // 16 < len(digital_words) else 0
+            self.digital_data[d_idx].append((word >> (d_idx % 16)) & 1)
 
-                    for d_idx in range(len(self.digital_channels)):
-                        d_val = int(tokens[tok_idx])
-                        self.digital_data[d_idx].append(d_val)
-                        tok_idx += 1
+    def _parse_dat_ascii(self) -> None:
+        with open(self.dat_path, "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                tokens = [t.strip() for t in line.split(",")]
+                time_us = int(tokens[1])
+                tok_idx = 2
+                analog = []
+                for _ in self.analog_channels:
+                    analog.append(float(tokens[tok_idx]))
+                    tok_idx += 1
+                digital = [int(tokens[tok_idx + d]) for d in range(len(self.digital_channels))]
+                # ASCII .DAT files list each digital channel as its own 0/1
+                # column, so pack them into 16-bit words for the shared path.
+                words = [0] * ((len(digital) + 15) // 16)
+                for d_idx, d_val in enumerate(digital):
+                    words[d_idx // 16] |= (1 if d_val else 0) << (d_idx % 16)
+                self._store_sample(time_us, analog, words)
+
+    def _parse_dat_binary(self, fmt: str) -> None:
+        # IEEE C37.111 binary records: sample number (uint32), timestamp
+        # (uint32), one value per analog channel, then one uint16 word per
+        # 16 digital channels. All fields are little-endian.
+        analog_code = {"BINARY": "h", "BINARY32": "i", "FLOAT32": "f"}[fmt]
+        num_words = (len(self.digital_channels) + 15) // 16
+        record = struct.Struct("<II" + analog_code * len(self.analog_channels) + "H" * num_words)
+        with open(self.dat_path, "rb") as f:
+            data = f.read()
+        offset = 0
+        while offset + record.size <= len(data):
+            fields = record.unpack_from(data, offset)
+            offset += record.size
+            time_us = fields[1]
+            n_a = len(self.analog_channels)
+            analog = [float(v) for v in fields[2:2 + n_a]]
+            words = list(fields[2 + n_a:])
+            self._store_sample(time_us, analog, words)
+        if offset != len(data):
+            raise ValueError(
+                f"Truncated COMTRADE {fmt} data file {self.dat_path}: "
+                f"{len(data) - offset} trailing bytes do not form a complete record"
+            )
 
     def render_ascii_plot(self, channel_idx: int, width: int = 70, height: int = 15) -> str:
         """Render a terminal ASCII oscillogram for the given analog channel."""
