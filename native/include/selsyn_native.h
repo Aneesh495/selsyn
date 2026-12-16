@@ -40,7 +40,7 @@ typedef struct {
     size_t window_size;
     size_t write_idx;
     size_t sample_count;
-    double* history_buffer;
+    double* history_buffer; /* Internal storage owned by init/free. */
     selsyn_complex_t phasor_acc;
     double cos_step;
     double sin_step;

@@ -24,7 +24,8 @@
 #endif
 
 int selsyn_rdft_init(selsyn_rdft_state_t* state, size_t window_size, double fundamental_freq, double sampling_freq) {
-    if (!state || window_size == 0 || sampling_freq <= 0.0) {
+    if (!state || window_size == 0 || window_size > SIZE_MAX / sizeof(double) - 2 ||
+        !isfinite(fundamental_freq) || !isfinite(sampling_freq) || sampling_freq <= 0.0) {
         return -1;
     }
 
@@ -34,14 +35,17 @@ int selsyn_rdft_init(selsyn_rdft_state_t* state, size_t window_size, double fund
     state->phasor_acc.real = 0.0;
     state->phasor_acc.imag = 0.0;
 
-    double theta = 2.0 * M_PI * (fundamental_freq / sampling_freq);
+    double theta = 2.0 * M_PI * (fmod(fundamental_freq, sampling_freq) / sampling_freq);
     state->cos_step = cos(theta);
     state->sin_step = sin(theta);
 
-    state->history_buffer = (double*)calloc(window_size, sizeof(double));
+    /* Two trailing values cache the outgoing sample rotation without changing the C state layout. */
+    state->history_buffer = (double*)calloc(window_size + 2, sizeof(double));
     if (!state->history_buffer) {
         return -2;
     }
+    state->history_buffer[window_size] = cos(theta * (double)window_size);
+    state->history_buffer[window_size + 1] = sin(theta * (double)window_size);
     return 0;
 }
 
@@ -61,11 +65,11 @@ selsyn_complex_t selsyn_rdft_update(selsyn_rdft_state_t* state, double new_sampl
         state->sample_count++;
     }
 
-    double diff = new_sample - old_sample;
-
-    /* Complex rotation: X[n] = (X[n-1] + diff) * e^(j * theta) */
-    double temp_r = state->phasor_acc.real + diff;
-    double temp_i = state->phasor_acc.imag;
+    /* The departing sample is at phase theta * N before the step rotation. */
+    double temp_r = state->phasor_acc.real + new_sample -
+        old_sample * state->history_buffer[state->window_size];
+    double temp_i = state->phasor_acc.imag -
+        old_sample * state->history_buffer[state->window_size + 1];
 
     state->phasor_acc.real = temp_r * state->cos_step - temp_i * state->sin_step;
     state->phasor_acc.imag = temp_r * state->sin_step + temp_i * state->cos_step;
