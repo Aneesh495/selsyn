@@ -79,6 +79,33 @@ void test_rdft(void) {
     printf("  [PASS] RDFT tracking steady-state phasor magnitude: %.3f V\n", mag);
 }
 
+static void test_rdft_off_bin(void) {
+    enum { WINDOW = 9, SAMPLES = 32 };
+    const double frequency = 5.0;
+    const double sample_rate = 48.0;
+    const double theta = 2.0 * M_PI * frequency / sample_rate;
+    const double scale = sqrt(2.0) / WINDOW;
+    double samples[SAMPLES];
+    selsyn_rdft_state_t state;
+    assert(selsyn_rdft_init(&state, WINDOW, frequency, sample_rate) == 0);
+
+    for (size_t index = 0; index < SAMPLES; index++) {
+        samples[index] = cos(0.34 * (double)index) + 0.12 * (double)(index % 4);
+        selsyn_complex_t actual = selsyn_rdft_update(&state, samples[index]);
+        double real = 0.0;
+        double imag = 0.0;
+        for (size_t age = 0; age < WINDOW && age <= index; age++) {
+            const double phase = theta * (double)(age + 1);
+            real += samples[index - age] * cos(phase);
+            imag += samples[index - age] * sin(phase);
+        }
+        assert(fabs(actual.real - real * scale) < 1e-12);
+        assert(fabs(actual.imag - imag * scale) < 1e-12);
+    }
+    selsyn_rdft_free(&state);
+    puts("  [PASS] Off-bin sliding transform matches direct summation");
+}
+
 static int16_t read_i16_le(const uint8_t* p) {
     return (int16_t)(uint16_t)(p[0] | (p[1] << 8));
 }
@@ -124,6 +151,7 @@ int main(void) {
     test_crc16();
     test_fortescue();
     test_rdft();
+    test_rdft_off_bin();
     test_comtrade_pack();
     printf("=== All C DSP Tests Passed Cleanly ===\n");
     return 0;
