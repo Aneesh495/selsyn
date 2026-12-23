@@ -94,6 +94,19 @@ class TestComtradeBinary(unittest.TestCase):
         self.assertIn("Truncated COMTRADE BINARY", res.stderr)
         self.assertNotIn("Traceback", res.stderr)
 
+    def test_ascii_row_shape_and_digital_state_are_validated(self):
+        dat = os.path.splitext(self.cfg["ASCII"])[0] + ".dat"
+        rows = ("1,0,100,200,0,1", "1,0,100,200,0,1,0,99",
+                "1,0,100,200,0,2,0", "1,0,100,200,0,-1,0")
+        for row in rows:
+            with self.subTest(row=row):
+                with open(dat, "w") as f:
+                    f.write(row + "\n")
+                res = run_cli("comtrade", self.cfg["ASCII"])
+                self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+                self.assertIn("COMTRADE error", res.stderr)
+                self.assertNotIn("Traceback", res.stderr)
+
     def test_cli_reports_missing_cfg(self):
         res = run_cli("comtrade", os.path.join(self.tmp.name, "missing.cfg"))
         self.assertEqual(res.returncode, 1)

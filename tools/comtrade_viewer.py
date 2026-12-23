@@ -131,11 +131,14 @@ class ComtradeParser:
 
     def _parse_dat_ascii(self) -> None:
         with open(self.dat_path, "r", encoding="utf-8") as f:
-            for line in f:
+            for line_number, line in enumerate(f, 1):
                 line = line.strip()
                 if not line:
                     continue
                 tokens = [t.strip() for t in line.split(",")]
+                expected = 2 + len(self.analog_channels) + len(self.digital_channels)
+                if len(tokens) != expected:
+                    raise ValueError(f"COMTRADE ASCII row {line_number}: expected {expected} columns, got {len(tokens)}")
                 time_us = int(tokens[1])
                 tok_idx = 2
                 analog = []
@@ -143,11 +146,13 @@ class ComtradeParser:
                     analog.append(float(tokens[tok_idx]))
                     tok_idx += 1
                 digital = [int(tokens[tok_idx + d]) for d in range(len(self.digital_channels))]
+                if any(value not in (0, 1) for value in digital):
+                    raise ValueError(f"COMTRADE ASCII row {line_number}: digital channels must be 0 or 1")
                 # ASCII .DAT files list each digital channel as its own 0/1
                 # column, so pack them into 16-bit words for the shared path.
                 words = [0] * ((len(digital) + 15) // 16)
                 for d_idx, d_val in enumerate(digital):
-                    words[d_idx // 16] |= (1 if d_val else 0) << (d_idx % 16)
+                    words[d_idx // 16] |= d_val << (d_idx % 16)
                 self._store_sample(time_us, analog, words)
 
     def _parse_dat_binary(self, fmt: str) -> None:
