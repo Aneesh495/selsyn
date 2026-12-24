@@ -107,6 +107,28 @@ class TestComtradeBinary(unittest.TestCase):
                 self.assertIn("COMTRADE error", res.stderr)
                 self.assertNotIn("Traceback", res.stderr)
 
+    def test_nonfinite_samples_are_rejected_before_plotting(self):
+        for fmt in ("ASCII", "FLOAT32"):
+            for invalid in (float("nan"), float("inf"), -float("inf")):
+                with self.subTest(fmt=fmt, invalid=invalid):
+                    dat = os.path.splitext(self.cfg[fmt])[0] + ".dat"
+                    write_dat(dat, fmt, [(1, 0, invalid, 100, [0, 0, 0])])
+                    with self.assertRaisesRegex(ValueError, "non-finite"):
+                        ComtradeParser(self.cfg[fmt])
+                    res = run_cli("comtrade", self.cfg[fmt])
+                    self.assertEqual(res.returncode, 1)
+                    self.assertIn("non-finite", res.stderr)
+                    self.assertNotIn("Traceback", res.stderr)
+
+    def test_nonfinite_calibration_is_rejected_even_without_samples(self):
+        cfg = self.cfg["ASCII"]
+        with open(cfg) as stream:
+            text = stream.read().replace("V,0.5,1.0", "V,inf,1.0")
+        with open(cfg, "w") as stream:
+            stream.write(text)
+        with self.assertRaisesRegex(ValueError, "non-finite"):
+            ComtradeParser(cfg)
+
     def test_cli_reports_missing_cfg(self):
         res = run_cli("comtrade", os.path.join(self.tmp.name, "missing.cfg"))
         self.assertEqual(res.returncode, 1)

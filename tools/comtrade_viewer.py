@@ -80,6 +80,8 @@ class ComtradeParser:
             unit = parts[4]
             a_mult = float(parts[5])
             b_off = float(parts[6])
+            if not math.isfinite(a_mult) or not math.isfinite(b_off):
+                raise ValueError(f"COMTRADE channel {ch_idx}: non-finite calibration")
             self.analog_channels.append(ComtradeChannel(ch_idx, name, phase, unit, a_mult, b_off))
             self.analog_data[ch_idx] = []
             curr_line += 1
@@ -122,9 +124,15 @@ class ComtradeParser:
             raise ValueError(f"Unsupported COMTRADE data format: {self.data_format}")
 
     def _store_sample(self, time_us: int, analog_raw: List[float], digital_words: List[int]) -> None:
-        self.time_stamps_us.append(time_us)
+        scaled_values = []
         for ch, raw_val in zip(self.analog_channels, analog_raw):
-            self.analog_data[ch.idx].append(raw_val * ch.multiplier + ch.offset)
+            scaled = raw_val * ch.multiplier + ch.offset
+            if not math.isfinite(raw_val) or not math.isfinite(scaled):
+                raise ValueError(f"COMTRADE channel {ch.idx}: non-finite sample")
+            scaled_values.append(scaled)
+        self.time_stamps_us.append(time_us)
+        for ch, scaled in zip(self.analog_channels, scaled_values):
+            self.analog_data[ch.idx].append(scaled)
         for d_idx in range(len(self.digital_channels)):
             word = digital_words[d_idx // 16] if d_idx // 16 < len(digital_words) else 0
             self.digital_data[d_idx].append((word >> (d_idx % 16)) & 1)
