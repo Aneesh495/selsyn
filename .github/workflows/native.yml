@@ -17,3 +17,4 @@ jobs:
         with:
           persist-credentials: false
       - run: make -C native test
+      - run: make test-python
